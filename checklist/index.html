@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Checklist (JSON 연동 예시)</title>
+  <!-- 외부 라이브러리 / 상용 폰트 미사용 (시스템 기본 폰트·순수 JavaScript만 사용) -->
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: start center;
+           font-family: system-ui, sans-serif; background: #f4f6fa; color: #1f2933; }
+    .card { background: #fff; margin: 48px 16px; padding: 28px 32px; border-radius: 12px;
+            box-shadow: 0 4px 16px rgba(0,0,0,.08); width: min(480px, 100%); box-sizing: border-box; }
+    h1 { margin: 0 0 4px; font-size: 1.5rem; }
+    .meta { margin: 0 0 16px; color: #7b8794; font-size: .85rem; }
+    .bar { height: 8px; background: #e4e7eb; border-radius: 4px; overflow: hidden; }
+    .bar > div { height: 100%; width: 0; background: #2563eb; transition: width .2s; }
+    .progress { margin: 6px 0 20px; font-size: .9rem; color: #52606d; }
+    fieldset { border: 0; margin: 0 0 16px; padding: 0; }
+    legend { font-weight: 600; margin-bottom: 6px; }
+    label { display: flex; align-items: center; gap: 10px; padding: 6px 4px;
+            border-radius: 6px; cursor: pointer; }
+    label:hover { background: #f4f6fa; }
+    input[type=checkbox] { width: 18px; height: 18px; accent-color: #2563eb; }
+    label.done span { color: #9aa5b1; text-decoration: line-through; }
+    .changed { font-size: .75rem; color: #d97706; margin-left: auto; }
+    .buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    button { padding: 8px 14px; border: 0; border-radius: 6px; font-size: .9rem; cursor: pointer;
+             background: #2563eb; color: #fff; }
+    button.sub { background: #e4e7eb; color: #1f2933; }
+    .note { margin-top: 20px; font-size: .8rem; color: #7b8794; line-height: 1.5; }
+    .error { color: #dc2626; }
+    a { color: #2563eb; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1 id="title">불러오는 중…</h1>
+    <p class="meta" id="meta"></p>
+    <div class="bar"><div id="bar"></div></div>
+    <div class="progress" id="progress"></div>
+    <div id="list"></div>
+    <div class="buttons">
+      <button id="btnExport">현재 상태를 JSON으로 내려받기</button>
+      <button id="btnReset" class="sub">JSON 원래 값으로 되돌리기</button>
+    </div>
+    <p class="note">
+      · 처음 값은 <a href="data.json">data.json</a> 에서 읽어 옵니다.<br>
+      · 체크한 내용은 이 브라우저(localStorage)에만 저장됩니다. GitHub Pages는 정적 호스팅이라 파일에 직접 쓸 수 없습니다.<br>
+      · 모두에게 바뀐 값을 보이려면 "JSON으로 내려받기" 한 파일로 저장소의 data.json 을 바꿔 커밋하세요.
+    </p>
+    <p><a href="../">← 처음으로</a></p>
+  </div>
+
+  <script>
+    const STORE_KEY = 'pages-test.checklist';   // 브라우저에 저장할 이름
+    let data = null;                            // data.json 원본
+    let saved = {};                             // { id: true/false } 사용자가 바꾼 값
+
+    const $ = id => document.getElementById(id);
+
+    // 1) data.json 읽기 (캐시를 피해서 항상 최신 파일을 받음)
+    async function load() {
+      try {
+        const res = await fetch('data.json', { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        data = await res.json();
+        saved = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
+        render();
+      } catch (e) {
+        $('title').textContent = '데이터를 불러오지 못했습니다';
+        $('title').className = 'error';
+        $('meta').textContent = String(e.message || e);
+      }
+    }
+
+    // 항목의 현재 값 = 브라우저에 저장된 값이 있으면 그것, 없으면 JSON 값
+    const isChecked = item => (item.id in saved) ? saved[item.id] : !!item.checked;
+
+    // 2) 화면 그리기 (라벨은 textContent 로 넣어 HTML 이 실행되지 않게 함)
+    function render() {
+      $('title').textContent = data.title || '체크리스트';
+      $('meta').textContent = 'data.json 기준일: ' + (data.updated || '-');
+      const list = $('list');
+      list.replaceChildren();
+
+      for (const group of data.groups || []) {
+        const fs = document.createElement('fieldset');
+        const lg = document.createElement('legend');
+        lg.textContent = group.name;
+        fs.append(lg);
+
+        for (const item of group.items || []) {
+          const label = document.createElement('label');
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.checked = isChecked(item);
+          cb.addEventListener('change', () => toggle(item, cb.checked));
+          const text = document.createElement('span');
+          text.textContent = item.label;
+          label.append(cb, text);
+          label.classList.toggle('done', cb.checked);
+          if ((item.id in saved) && saved[item.id] !== !!item.checked) {
+            const mark = document.createElement('small');
+            mark.className = 'changed';
+            mark.textContent = '변경됨';
+            label.append(mark);
+          }
+          fs.append(label);
+        }
+        list.append(fs);
+      }
+      updateProgress();
+    }
+
+    // 3) 체크하면 브라우저에 저장 (JSON 값과 같아지면 저장값을 지움)
+    function toggle(item, value) {
+      if (value === !!item.checked) delete saved[item.id];
+      else saved[item.id] = value;
+      localStorage.setItem(STORE_KEY, JSON.stringify(saved));
+      render();
+    }
+
+    function updateProgress() {
+      const items = (data.groups || []).flatMap(g => g.items || []);
+      const done = items.filter(isChecked).length;
+      const pct = items.length ? Math.round(done * 100 / items.length) : 0;
+      $('bar').style.width = pct + '%';
+      $('progress').textContent = `${done} / ${items.length} 완료 (${pct}%)`;
+    }
+
+    // 4) 현재 상태를 data.json 과 같은 모양으로 내려받기
+    $('btnExport').addEventListener('click', () => {
+      const out = structuredClone(data);
+      out.updated = new Date().toISOString().slice(0, 10);
+      for (const g of out.groups || []) for (const it of g.items || []) it.checked = isChecked(it);
+      const blob = new Blob([JSON.stringify(out, null, 2) + '\n'], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'data.json';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+
+    $('btnReset').addEventListener('click', () => {
+      saved = {};
+      localStorage.removeItem(STORE_KEY);
+      render();
+    });
+
+    load();
+  </script>
+</body>
+</html>
