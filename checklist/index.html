@@ -3,13 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Checklist (JSON 연동 예시)</title>
+  <!-- 이 페이지는 GitHub API(api.github.com) 외의 곳으로는 데이터를 보낼 수 없게 제한 -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://api.github.com; img-src 'self' data:">
+  <title>Checklist (GitHub 동기화 예시)</title>
   <!-- 외부 라이브러리 / 상용 폰트 미사용 (시스템 기본 폰트·순수 JavaScript만 사용) -->
   <style>
     body { margin: 0; min-height: 100vh; display: grid; place-items: start center;
            font-family: system-ui, sans-serif; background: #f4f6fa; color: #1f2933; }
     .card { background: #fff; margin: 48px 16px; padding: 28px 32px; border-radius: 12px;
-            box-shadow: 0 4px 16px rgba(0,0,0,.08); width: min(480px, 100%); box-sizing: border-box; }
+            box-shadow: 0 4px 16px rgba(0,0,0,.08); width: min(500px, 100%); box-sizing: border-box; }
     h1 { margin: 0 0 4px; font-size: 1.5rem; }
     .meta { margin: 0 0 16px; color: #7b8794; font-size: .85rem; }
     .bar { height: 8px; background: #e4e7eb; border-radius: 4px; overflow: hidden; }
@@ -17,19 +20,28 @@
     .progress { margin: 6px 0 20px; font-size: .9rem; color: #52606d; }
     fieldset { border: 0; margin: 0 0 16px; padding: 0; }
     legend { font-weight: 600; margin-bottom: 6px; }
-    label { display: flex; align-items: center; gap: 10px; padding: 6px 4px;
-            border-radius: 6px; cursor: pointer; }
-    label:hover { background: #f4f6fa; }
+    label.item { display: flex; align-items: center; gap: 10px; padding: 6px 4px; border-radius: 6px; }
+    .editable label.item { cursor: pointer; }
+    .editable label.item:hover { background: #f4f6fa; }
     input[type=checkbox] { width: 18px; height: 18px; accent-color: #2563eb; }
     label.done span { color: #9aa5b1; text-decoration: line-through; }
-    .changed { font-size: .75rem; color: #d97706; margin-left: auto; }
-    .buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .pending { font-size: .75rem; color: #d97706; margin-left: auto; }
+    .status { margin: 0 0 16px; padding: 8px 12px; border-radius: 6px; font-size: .85rem;
+              background: #f4f6fa; color: #52606d; }
+    .status.ok { background: #ecfdf5; color: #047857; }
+    .status.err { background: #fef2f2; color: #b91c1c; }
+    .status.busy { background: #fffbeb; color: #b45309; }
+    .auth { margin-top: 20px; padding-top: 16px; border-top: 1px solid #e4e7eb; font-size: .85rem; }
+    .auth input[type=password] { width: 100%; box-sizing: border-box; padding: 8px; margin: 6px 0;
+                                  border: 1px solid #cbd2d9; border-radius: 6px; font-size: .9rem; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     button { padding: 8px 14px; border: 0; border-radius: 6px; font-size: .9rem; cursor: pointer;
              background: #2563eb; color: #fff; }
     button.sub { background: #e4e7eb; color: #1f2933; }
-    .note { margin-top: 20px; font-size: .8rem; color: #7b8794; line-height: 1.5; }
-    .error { color: #dc2626; }
+    button:disabled { opacity: .5; cursor: default; }
+    .note { margin-top: 16px; font-size: .8rem; color: #7b8794; line-height: 1.5; }
     a { color: #2563eb; }
+    [hidden] { display: none !important; }
   </style>
 </head>
 <body>
@@ -38,49 +50,195 @@
     <p class="meta" id="meta"></p>
     <div class="bar"><div id="bar"></div></div>
     <div class="progress" id="progress"></div>
+    <div class="status" id="status">GitHub에서 최신 데이터를 읽는 중…</div>
     <div id="list"></div>
-    <div class="buttons">
-      <button id="btnExport">현재 상태를 JSON으로 내려받기</button>
-      <button id="btnReset" class="sub">JSON 원래 값으로 되돌리기</button>
+    <div class="row">
+      <button id="btnReload" class="sub">GitHub에서 다시 읽기</button>
     </div>
+
+    <!-- 토큰 입력: 토큰은 이 브라우저에만 보관하고 api.github.com 으로만 보냄 -->
+    <div class="auth">
+      <div id="authOff">
+        <strong>편집하려면 GitHub 토큰을 입력하세요</strong>
+        <input type="password" id="token" autocomplete="off" spellcheck="false"
+               placeholder="github_pat_… (이 저장소 Contents 읽기·쓰기 권한)">
+        <div class="row">
+          <label><input type="checkbox" id="remember"> 이 브라우저에 기억 (끄면 탭을 닫을 때 지워짐)</label>
+        </div>
+        <div class="row" style="margin-top:8px"><button id="btnLogin">연결</button></div>
+      </div>
+      <div id="authOn" hidden>
+        <div class="row">
+          <span id="who"></span>
+          <button id="btnLogout" class="sub">토큰 지우기</button>
+        </div>
+      </div>
+    </div>
+
     <p class="note">
-      · 처음 값은 <a href="data.json">data.json</a> 에서 읽어 옵니다.<br>
-      · 체크한 내용은 이 브라우저(localStorage)에만 저장됩니다. GitHub Pages는 정적 호스팅이라 파일에 직접 쓸 수 없습니다.<br>
-      · 모두에게 바뀐 값을 보이려면 "JSON으로 내려받기" 한 파일로 저장소의 data.json 을 바꿔 커밋하세요.
+      · 데이터는 GitHub 저장소의 <code>checklist/data.json</code> 에 저장되고, 체크할 때마다 커밋됩니다(약 1.5초 동안의 변경을 모아 한 번에).<br>
+      · 토큰이 없으면 보기만 할 수 있습니다. 토큰은 소스·저장소에 넣지 말고 여기에만 입력하세요.<br>
+      · 이 저장소는 공개라서 데이터와 커밋 이력을 누구나 볼 수 있습니다.
     </p>
     <p><a href="../">← 처음으로</a></p>
   </div>
 
   <script>
-    const STORE_KEY = 'pages-test.checklist';   // 브라우저에 저장할 이름
-    let data = null;                            // data.json 원본
-    let saved = {};                             // { id: true/false } 사용자가 바꾼 값
+    // ===== 설정 (저장 위치) — 토큰은 여기에 넣지 않는다 =====
+    const OWNER = 'best2jin-ai';
+    const REPO  = 'pages-test';
+    const PATH  = 'checklist/data.json';      // 브랜치는 저장소 기본 브랜치를 씀
+    const API   = `https://api.github.com/repos/${OWNER}/${REPO}`;
+    const TOKEN_KEY = 'pages-test.checklist.token';
+    const SAVE_DELAY = 1500;                   // 이 시간 동안의 체크를 모아 한 번에 커밋
+
+    let data = null;      // 화면에 그리는 데이터 (GitHub 값 + 아직 저장 안 된 변경)
+    let sha = null;       // GitHub 파일 버전 (충돌 확인용)
+    let pending = {};     // 아직 저장 안 된 변경 { id: true/false }
+    let saveTimer = null;
+    let saving = false;
+    let canWrite = false;
 
     const $ = id => document.getElementById(id);
 
-    // 1) data.json 읽기 (캐시를 피해서 항상 최신 파일을 받음)
-    async function load() {
+    // ----- 토큰 보관 (기억하기 = localStorage, 아니면 sessionStorage) -----
+    const getToken = () => localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY) || '';
+    function setToken(t, remember) {
+      clearToken();
+      (remember ? localStorage : sessionStorage).setItem(TOKEN_KEY, t);
+    }
+    function clearToken() {
+      localStorage.removeItem(TOKEN_KEY);
+      sessionStorage.removeItem(TOKEN_KEY);
+    }
+
+    // ----- GitHub API 호출 -----
+    async function gh(path, opts = {}) {
+      const headers = { 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
+      const t = getToken();
+      if (t) headers['Authorization'] = 'Bearer ' + t;
+      if (opts.body) headers['Content-Type'] = 'application/json';
+      const res = await fetch(API + path, { ...opts, headers, cache: 'no-store' });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const err = new Error(body.message || ('HTTP ' + res.status));
+        err.status = res.status;
+        throw err;
+      }
+      return body;
+    }
+
+    // UTF-8 문자열 ↔ base64 (GitHub contents API 는 base64 로 주고받음)
+    function b64ToText(b64) {
+      const bin = atob(b64.replace(/\s/g, ''));
+      return new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0)));
+    }
+    function textToB64(text) {
+      const bytes = new TextEncoder().encode(text);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return btoa(bin);
+    }
+
+    // 최신 파일 읽기 → { json, sha }
+    async function fetchRemote() {
+      const f = await gh(`/contents/${PATH}?t=${Date.now()}`);
+      return { json: JSON.parse(b64ToText(f.content)), sha: f.sha };
+    }
+
+    // json 에 아직 저장 안 된 변경을 덮어씀
+    function applyPending(json) {
+      for (const g of json.groups || []) for (const it of g.items || [])
+        if (it.id in pending) it.checked = pending[it.id];
+      return json;
+    }
+
+    function setStatus(text, kind = '') {
+      $('status').textContent = text;
+      $('status').className = 'status ' + kind;
+    }
+    const now = () => new Date().toLocaleTimeString('ko-KR');
+
+    // ----- 읽기 -----
+    async function load(quiet) {
+      if (saving || Object.keys(pending).length) return;   // 저장 중에는 덮어쓰지 않음
       try {
-        const res = await fetch('data.json', { cache: 'no-store' });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        data = await res.json();
-        saved = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
+        if (!quiet) setStatus('GitHub에서 최신 데이터를 읽는 중…', 'busy');
+        const r = await fetchRemote();
+        data = r.json; sha = r.sha;
         render();
+        setStatus(`GitHub 최신 값 (${now()} 읽음)` + (canWrite ? '' : ' · 보기 전용'), 'ok');
       } catch (e) {
-        $('title').textContent = '데이터를 불러오지 못했습니다';
-        $('title').className = 'error';
-        $('meta').textContent = String(e.message || e);
+        if (e.status === 401) { clearToken(); await checkAuth(); return load(); }
+        if (!data) {
+          // API 사용 한도(토큰 없이 시간당 60회) 등으로 실패하면 Pages 사본으로라도 보여 줌
+          try {
+            data = await (await fetch('data.json', { cache: 'no-store' })).json();
+            render();
+          } catch (_) {}
+        }
+        setStatus('GitHub에서 읽지 못했습니다: ' + e.message + (data ? ' (Pages 사본 표시 중)' : ''), 'err');
       }
     }
 
-    // 항목의 현재 값 = 브라우저에 저장된 값이 있으면 그것, 없으면 JSON 값
-    const isChecked = item => (item.id in saved) ? saved[item.id] : !!item.checked;
+    // ----- 저장 (모아 둔 변경을 한 번에 커밋, 충돌이면 최신을 다시 받아 재시도) -----
+    function scheduleSave() {
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(save, SAVE_DELAY);
+    }
 
-    // 2) 화면 그리기 (라벨은 textContent 로 넣어 HTML 이 실행되지 않게 함)
+    async function save() {
+      if (saving) { scheduleSave(); return; }
+      const batch = { ...pending };
+      const ids = Object.keys(batch);
+      if (!ids.length) return;
+      saving = true;
+      setStatus(`저장 중… (${ids.length}건)`, 'busy');
+
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          const r = await fetchRemote();                    // 항상 최신 위에 변경을 얹음
+          const json = r.json;
+          const labels = [];
+          for (const g of json.groups || []) for (const it of g.items || [])
+            if (it.id in batch) { it.checked = batch[it.id]; labels.push((batch[it.id] ? '☑ ' : '☐ ') + it.label); }
+          json.updated = new Date().toISOString().slice(0, 10);
+
+          const msg = 'checklist: ' + labels.slice(0, 3).join(', ') + (labels.length > 3 ? ` 외 ${labels.length - 3}건` : '');
+          const res = await gh(`/contents/${PATH}`, {
+            method: 'PUT',
+            body: JSON.stringify({ message: msg, content: textToB64(JSON.stringify(json, null, 2) + '\n'), sha: r.sha })
+          });
+
+          sha = res.content.sha;
+          // 저장하는 동안 다시 바뀐 것은 남겨 둠
+          for (const id of ids) if (pending[id] === batch[id]) delete pending[id];
+          data = applyPending(json);
+          saving = false;
+          render();
+          setStatus(`저장됨 ${now()} · 커밋 ${res.commit.sha.slice(0, 7)}`, 'ok');
+          if (Object.keys(pending).length) scheduleSave();
+          return;
+        } catch (e) {
+          if ((e.status === 409 || e.status === 422) && attempt < 3) continue;   // 다른 곳에서 먼저 저장함 → 재시도
+          saving = false;
+          if (e.status === 401 || e.status === 403 || e.status === 404) {
+            setStatus('저장 실패: 토큰이 없거나 권한이 부족합니다 (' + e.message + ')', 'err');
+          } else {
+            setStatus('저장 실패: ' + e.message + ' · 체크를 다시 바꾸면 재시도합니다', 'err');
+          }
+          render();
+          return;
+        }
+      }
+    }
+
+    // ----- 화면 -----
     function render() {
       $('title').textContent = data.title || '체크리스트';
-      $('meta').textContent = 'data.json 기준일: ' + (data.updated || '-');
+      $('meta').textContent = '마지막 저장일: ' + (data.updated || '-');
       const list = $('list');
+      list.className = canWrite ? 'editable' : '';
       list.replaceChildren();
 
       for (const group of data.groups || []) {
@@ -91,63 +249,82 @@
 
         for (const item of group.items || []) {
           const label = document.createElement('label');
+          label.className = 'item';
           const cb = document.createElement('input');
           cb.type = 'checkbox';
-          cb.checked = isChecked(item);
-          cb.addEventListener('change', () => toggle(item, cb.checked));
+          cb.checked = !!item.checked;
+          cb.disabled = !canWrite;
+          cb.addEventListener('change', () => {
+            item.checked = cb.checked;
+            pending[item.id] = cb.checked;
+            render();
+            setStatus('저장 대기…', 'busy');
+            scheduleSave();
+          });
           const text = document.createElement('span');
-          text.textContent = item.label;
+          text.textContent = item.label;            // textContent: 데이터 속 HTML 이 실행되지 않게
           label.append(cb, text);
           label.classList.toggle('done', cb.checked);
-          if ((item.id in saved) && saved[item.id] !== !!item.checked) {
+          if (item.id in pending) {
             const mark = document.createElement('small');
-            mark.className = 'changed';
-            mark.textContent = '변경됨';
+            mark.className = 'pending';
+            mark.textContent = '저장 대기';
             label.append(mark);
           }
           fs.append(label);
         }
         list.append(fs);
       }
-      updateProgress();
-    }
 
-    // 3) 체크하면 브라우저에 저장 (JSON 값과 같아지면 저장값을 지움)
-    function toggle(item, value) {
-      if (value === !!item.checked) delete saved[item.id];
-      else saved[item.id] = value;
-      localStorage.setItem(STORE_KEY, JSON.stringify(saved));
-      render();
-    }
-
-    function updateProgress() {
       const items = (data.groups || []).flatMap(g => g.items || []);
-      const done = items.filter(isChecked).length;
+      const done = items.filter(i => i.checked).length;
       const pct = items.length ? Math.round(done * 100 / items.length) : 0;
       $('bar').style.width = pct + '%';
       $('progress').textContent = `${done} / ${items.length} 완료 (${pct}%)`;
     }
 
-    // 4) 현재 상태를 data.json 과 같은 모양으로 내려받기
-    $('btnExport').addEventListener('click', () => {
-      const out = structuredClone(data);
-      out.updated = new Date().toISOString().slice(0, 10);
-      for (const g of out.groups || []) for (const it of g.items || []) it.checked = isChecked(it);
-      const blob = new Blob([JSON.stringify(out, null, 2) + '\n'], { type: 'application/json' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = 'data.json';
-      a.click();
-      URL.revokeObjectURL(a.href);
+    // ----- 토큰 확인: 이 저장소에 쓰기 권한이 있는지 -----
+    async function checkAuth() {
+      canWrite = false;
+      if (getToken()) {
+        try {
+          const repo = await gh('');
+          canWrite = !!(repo.permissions && repo.permissions.push);
+          $('who').textContent = canWrite ? '✅ 편집 가능 (토큰 연결됨)' : '⚠️ 토큰에 이 저장소 쓰기 권한이 없습니다';
+        } catch (e) {
+          clearToken();
+          setStatus('토큰을 확인하지 못했습니다: ' + e.message, 'err');
+        }
+      }
+      $('authOff').hidden = !!getToken();
+      $('authOn').hidden = !getToken();
+      if (data) render();
+    }
+
+    $('btnLogin').addEventListener('click', async () => {
+      const t = $('token').value.trim();
+      $('token').value = '';
+      if (!t) return;
+      setToken(t, $('remember').checked);
+      await checkAuth();
+      if (canWrite) setStatus('토큰 연결됨 · 체크하면 GitHub에 저장됩니다', 'ok');
+    });
+    $('btnLogout').addEventListener('click', async () => {
+      clearToken();
+      await checkAuth();
+      setStatus('토큰을 지웠습니다 · 보기 전용', 'ok');
+    });
+    $('btnReload').addEventListener('click', () => load());
+
+    // 다른 탭·PC 에서 바꾼 것을 보려고, 이 탭으로 돌아올 때 다시 읽음 (API 한도 때문에 주기 조회는 하지 않음)
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) load(true); });
+
+    // 저장 전에 닫으려 하면 경고
+    window.addEventListener('beforeunload', e => {
+      if (saving || Object.keys(pending).length) { e.preventDefault(); e.returnValue = ''; }
     });
 
-    $('btnReset').addEventListener('click', () => {
-      saved = {};
-      localStorage.removeItem(STORE_KEY);
-      render();
-    });
-
-    load();
+    checkAuth().then(() => load());
   </script>
 </body>
 </html>
