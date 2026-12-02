@@ -5,24 +5,56 @@
     {
       "name": "출근 준비",
       "items": [
-        { "id": "wake",   "label": "7시 기상",        "checked": true  },
-        { "id": "water",  "label": "물 한 잔 마시기", "checked": false },
-        { "id": "news",   "label": "뉴스 훑어보기",   "checked": false }
+        {
+          "id": "wake",
+          "label": "7시 기상",
+          "checked": true
+        },
+        {
+          "id": "water",
+          "label": "물 한 잔 마시기",
+          "checked": true
+        },
+        {
+          "id": "news",
+          "label": "뉴스 훑어보기",
+          "checked": false
+        }
       ]
     },
     {
       "name": "오늘 할 일",
       "items": [
-        { "id": "mail",   "label": "메일 확인",       "checked": false },
-        { "id": "report", "label": "주간 보고 작성",  "checked": false },
-        { "id": "meet",   "label": "오후 회의 준비",  "checked": true  }
+        {
+          "id": "mail",
+          "label": "메일 확인",
+          "checked": false
+        },
+        {
+          "id": "report",
+          "label": "주간 보고 작성",
+          "checked": false
+        },
+        {
+          "id": "meet",
+          "label": "오후 회의 준비",
+          "checked": true
+        }
       ]
     },
     {
       "name": "퇴근 전",
       "items": [
-        { "id": "backup", "label": "작업 파일 정리",  "checked": false },
-        { "id": "plan",   "label": "내일 할 일 적기", "checked": false }
+        {
+          "id": "backup",
+          "label": "작업 파일 정리",
+          "checked": false
+        },
+        {
+          "id": "plan",
+          "label": "내일 할 일 적기",
+          "checked": false
+        }
       ]
     }
   ]
