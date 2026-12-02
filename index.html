@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pages Test</title>
+  <!-- 외부 라이브러리 / 상용 폰트 미사용 (시스템 기본 폰트만 사용) -->
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center;
+           font-family: system-ui, sans-serif; background: #f4f6fa; color: #1f2933; }
+    .card { background: #fff; padding: 32px 40px; border-radius: 12px;
+            box-shadow: 0 4px 16px rgba(0,0,0,.08); text-align: center; }
+    h1 { margin: 0 0 8px; font-size: 1.6rem; }
+    p  { margin: 4px 0; color: #52606d; }
+    button { margin-top: 16px; padding: 8px 20px; border: 0; border-radius: 6px;
+             background: #2563eb; color: #fff; font-size: 1rem; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>GitHub Pages 테스트 ✅</h1>
+    <p>이 페이지가 보이면 배포 성공입니다.</p>
+    <p id="time"></p>
+    <button onclick="alert('JavaScript 동작 확인!')">클릭 테스트</button>
+  </div>
+  <script>
+    document.getElementById('time').textContent = '현재 시각: ' + new Date().toLocaleString('ko-KR');
+  </script>
+</body>
+</html>
